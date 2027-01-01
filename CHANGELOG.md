@@ -5,6 +5,52 @@ All notable changes to TokenMetre are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.0] — 2027-01-01
+
+**Totals will go up.** Earlier versions never read subagent logs. On the corpus this
+was developed against, subagents were three quarters of all spend.
+
+### Added
+
+- **Dashboard**: spend by day and model, with breakdowns by project, git branch,
+  session, subagent type, tool, and hour of the week. Filter by date range and project;
+  select a day for its report. It updates while you work.
+- **Budgets.** `tokenMetre.budget.daily` and `tokenMetre.budget.monthly` warn once at
+  80% and once at 100%, and colour the status bar.
+- **5-hour window and burn rate**, reconstructed from activity, plus a month-end forecast.
+- **What stands out**: cache rebuilds after idle time or a model switch, oversized
+  prompts, unusual days and dominant sessions, each with its dollar amount.
+- **Same tokens, one model**: what a period would have cost on each current model.
+- **Subagent costs** in the session report, linked to the question that launched them.
+- **Context chart** in the session report, showing growth and compactions.
+- **Find Session**: search by title, project, branch or date.
+- Session titles in the sidebar, and a cost for each project.
+- Dashboard CSV export: one row per day, project, branch, subagent type and model.
+
+### Fixed
+
+- **Subagent usage was missing** from every total.
+- **Resumed and forked sessions were counted twice.** They copy earlier history into a
+  new log; each API response now counts once, in the session that made it.
+- **Rates were out of date.** Added Opus 5.5 and 5.6, Sonnet 5.5 and 5.6, Haiku 5.5,
+  Fable and Mythos 5.1 and 5.2. Sonnet 5 stays at $2/$10; its planned rise was cancelled.
+- **Cache reads used one multiplier for every model.** It is now set per model.
+- Haiku 5.5's higher rate for prompts over 100K tokens, and the US-only inference
+  premium, are applied.
+- **Period reports counted whole sessions**, even the part outside the period, so they
+  disagreed with the sidebar.
+- **The Cost column could be pushed off the page** by a long reply preview.
+- Long tool chains lost their question after 60 steps and became unattributed.
+- Logs over about 500 MB could not be opened; files are now streamed.
+- Finished background tasks were listed as questions.
+- The session total left out unattributed cost, though its token counts included it.
+- CSV text that looks like a formula is no longer run by spreadsheets.
+
+### Changed
+
+- The index stores one record per API call and rebuilds itself on first run.
+- `CLAUDE_CONFIG_DIR` is respected.
+
 ## [2.0.1] — 2026-09-07
 
 The headline of this release is that **the cost figures in 0.0.1 were wrong** — on a
@@ -74,5 +120,6 @@ Initial release.
 - Period report webview
 - CSV export for session and period reports
 
+[3.0.0]: https://github.com/SanketSarmalkar/TokenMetre/releases/tag/v3.0.0
 [2.0.1]: https://github.com/SanketSarmalkar/TokenMetre/releases/tag/v2.0.1
 [0.0.1]: https://github.com/SanketSarmalkar/TokenMetre/releases/tag/v0.0.1

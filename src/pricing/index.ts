@@ -1,5 +1,5 @@
 import * as rates from './rates.json';
-import { costOf, costOfBucket, fmtCost, resolveRate, validateTable } from './engine';
+import { RateOptions, costOf, costOfBucket, fmtCost, resolveRate, validateTable } from './engine';
 import { BillingBucket, CostBreakdown, RateTable, ResolvedRate } from './types';
 
 /** The rate table shipped with the extension. */
@@ -26,7 +26,7 @@ export function calcCost(buckets: BillingBucket[]): number {
 /** Per-token rates for a model, for display in the UI. */
 export function modelRate(
   model: string,
-  opts: { date?: string; speed?: string; serviceTier?: string } = {}
+  opts: RateOptions = {}
 ): ResolvedRate {
   return resolveRate(RATES, model, opts);
 }

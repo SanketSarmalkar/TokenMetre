@@ -1,8 +1,8 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
-import * as os from 'os';
-import { SessionIndex, IndexedSession } from './sessionIndex';
-import { calcCost, fmtCost } from './pricing';
+import { localDay } from './format';
+import { SessionIndex, IndexedSession, sessionCost } from './sessionIndex';
+import { fmtCost } from './pricing';
 
 type AnyTreeItem = ProjectItem | SessionItem;
 
@@ -12,7 +12,7 @@ export class ProjectsProvider implements vscode.TreeDataProvider<AnyTreeItem> {
 
   private built = false;
 
-  constructor(private readonly index: SessionIndex) {}
+  constructor(private readonly index: SessionIndex, private readonly scan: () => Promise<unknown>) {}
 
   refresh(): void {
     this.built = false;
@@ -26,7 +26,7 @@ export class ProjectsProvider implements vscode.TreeDataProvider<AnyTreeItem> {
   async getChildren(element?: AnyTreeItem): Promise<AnyTreeItem[]> {
     if (!element) {
       if (!this.built) {
-        await this.index.refresh();
+        await this.scan();
         this.built = true;
       }
       return this.getProjects();
@@ -45,7 +45,7 @@ export class ProjectsProvider implements vscode.TreeDataProvider<AnyTreeItem> {
     return Array.from(byDir.entries())
       .map(([dir, sessions]) => {
         const cwd = sessions.find(s => s.projectPath)?.projectPath ?? '';
-        return new ProjectItem(path.basename(dir), cwd, dir, sessions.length);
+        return new ProjectItem(path.basename(dir), cwd, dir, sessions);
       })
       .sort((a, b) => a.label!.toString().localeCompare(b.label!.toString()));
   }
@@ -53,8 +53,8 @@ export class ProjectsProvider implements vscode.TreeDataProvider<AnyTreeItem> {
   private getSessions(projectDir: string): SessionItem[] {
     return this.index.entries()
       .filter(s => s.projectDir === projectDir)
-      .map(s => new SessionItem(s.sessionId, s.firstTimestamp.slice(0, 10), s.file, s))
-      .sort((a, b) => b.date.localeCompare(a.date));
+      .sort((a, b) => b.firstTimestamp.localeCompare(a.firstTimestamp))
+      .map(s => new SessionItem(s));
   }
 }
 
@@ -63,41 +63,40 @@ export class ProjectItem extends vscode.TreeItem {
     public readonly folderName: string,
     public readonly cwd: string,
     public readonly projectDir: string,
-    sessionCount: number,
+    sessions: IndexedSession[],
   ) {
     const displayName = cwd ? path.basename(cwd) : folderName;
     super(displayName, vscode.TreeItemCollapsibleState.Collapsed);
     this.tooltip = cwd || folderName;
-    this.description = cwd ? path.dirname(cwd).replace(os.homedir(), '~') : `${sessionCount} sessions`;
+    const cost = sessions.reduce((sum, s) => sum + sessionCost(s), 0);
+    this.description = `${fmtCost(cost)} · ${sessions.length} session${sessions.length === 1 ? '' : 's'}`;
     this.iconPath = new vscode.ThemeIcon('folder');
+    this.id = projectDir;
     this.contextValue = 'project';
   }
 }
 
 export class SessionItem extends vscode.TreeItem {
-  constructor(
-    public readonly sessionId: string,
-    public readonly date: string,
-    public readonly filepath: string,
-    indexed?: IndexedSession,
-  ) {
-    super(date || sessionId.slice(0, 8), vscode.TreeItemCollapsibleState.None);
-    this.tooltip = sessionId;
+  readonly filepath: string;
+
+  constructor(s: IndexedSession) {
+    const date = localDay(s.firstTimestamp);
+    super(s.title || date || s.sessionId.slice(0, 8), vscode.TreeItemCollapsibleState.None);
+    this.id = s.file;
+    this.filepath = s.file;
     this.iconPath = new vscode.ThemeIcon('graph');
     this.contextValue = 'session';
 
-    if (indexed) {
-      // The index already holds this session's token counts, so the cost shown
-      // here costs nothing extra to compute.
-      const buckets = Object.values(indexed.days).flat();
-      this.description = `${sessionId.slice(0, 8)} · ${fmtCost(calcCost(buckets))}`;
-      this.tooltip = new vscode.MarkdownString(
-        `**${sessionId}**\n\nTurns: ${indexed.turns}\n\nEst. cost: ${fmtCost(calcCost(buckets))}` +
-        (indexed.gitBranch ? `\n\nBranch: ${indexed.gitBranch}` : '')
-      );
-    } else {
-      this.description = sessionId.slice(0, 8);
-    }
+    const cost = fmtCost(sessionCost(s));
+    this.description = `${cost} · ${date}`;
+    // Titles are free text, so they go in as text rather than Markdown.
+    const tip = new vscode.MarkdownString();
+    tip.appendText(s.title || s.sessionId);
+    tip.appendMarkdown(`\n\nEst. cost: ${cost}\n\nTurns: ${s.turns}` +
+      (s.agents.length ? `\n\nSubagents: ${s.agents.length}` : ''));
+    if (s.gitBranch && s.gitBranch !== 'HEAD') tip.appendMarkdown('\n\nBranch: ').appendText(s.gitBranch);
+    tip.appendMarkdown(`\n\n\`${s.sessionId}\``);
+    this.tooltip = tip;
 
     this.command = {
       command: 'claudeTokens.openSession',

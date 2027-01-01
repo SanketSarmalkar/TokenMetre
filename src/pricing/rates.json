@@ -1,11 +1,14 @@
 {
-  "pricingAsOf": "2026-09-07",
-  "source": "https://claude.com/pricing",
+  "pricingAsOf": "2027-01-01",
+  "source": "https://platform.claude.com/docs/en/about-claude/pricing",
   "notes": [
     "Rates are USD per 1,000,000 tokens unless stated otherwise.",
     "A model may carry several date-ranged rate entries; the entry whose window contains the usage timestamp wins.",
-    "Cache write/read rates are derived from the model's input rate via `multipliers`, so a base-rate change propagates automatically.",
-    "serverTools.webSearchPer1000Requests is billed per request, not per token, and is UNVERIFIED — confirm against the pricing page before trusting server-tool costs."
+    "Cache write/read rates derive from the model's input rate via `multipliers`. A model's own `cacheRead` overrides the 0.1x default (0.025x on Fable/Mythos 5.1+, 0.05x on Opus/Sonnet 5.5+).",
+    "`longPrompt` applies to requests whose whole prompt (input + cache reads + cache writes) exceeds 100,000 tokens.",
+    "`geoMultipliers` is keyed by usage.inference_geo.",
+    "Sonnet 5's $2/$10 was announced as introductory until 2026-08-31, then made standard; the rise to $3/$15 never happened.",
+    "`families` price unlisted model ids at the current generation's rate, and are always flagged as estimated."
   ],
   "multipliers": {
     "cacheWrite5m": 1.25,
@@ -17,72 +20,333 @@
     "batch": 0.5,
     "priority": 1.0
   },
+  "geoMultipliers": {
+    "us": 1.1
+  },
   "serverTools": {
-    "verified": false,
+    "verified": true,
     "webSearchPer1000Requests": 10.0,
     "webFetchPer1000Requests": 0.0
   },
   "models": [
     {
+      "id": "claude-fable-5-2",
+      "rates": [
+        {
+          "from": "2000-01-01",
+          "input": 8,
+          "output": 40
+        }
+      ],
+      "cacheRead": 0.025,
+      "speedRates": {
+        "fast": {
+          "input": 16,
+          "output": 80
+        }
+      }
+    },
+    {
+      "id": "claude-mythos-5-2",
+      "rates": [
+        {
+          "from": "2000-01-01",
+          "input": 8,
+          "output": 40
+        }
+      ],
+      "cacheRead": 0.025,
+      "speedRates": {
+        "fast": {
+          "input": 16,
+          "output": 80
+        }
+      }
+    },
+    {
+      "id": "claude-fable-5-1",
+      "rates": [
+        {
+          "from": "2000-01-01",
+          "input": 10,
+          "output": 50
+        }
+      ],
+      "cacheRead": 0.025
+    },
+    {
+      "id": "claude-mythos-5-1",
+      "rates": [
+        {
+          "from": "2000-01-01",
+          "input": 10,
+          "output": 50
+        }
+      ],
+      "cacheRead": 0.025
+    },
+    {
       "id": "claude-fable-5",
-      "rates": [{ "from": "2000-01-01", "input": 10.0, "output": 50.0 }]
+      "rates": [
+        {
+          "from": "2000-01-01",
+          "input": 10,
+          "output": 50
+        }
+      ]
     },
     {
       "id": "claude-mythos-5",
-      "rates": [{ "from": "2000-01-01", "input": 10.0, "output": 50.0 }]
+      "rates": [
+        {
+          "from": "2000-01-01",
+          "input": 10,
+          "output": 50
+        }
+      ]
+    },
+    {
+      "id": "claude-opus-5-6",
+      "rates": [
+        {
+          "from": "2000-01-01",
+          "input": 4,
+          "output": 20
+        }
+      ],
+      "cacheRead": 0.05,
+      "speedRates": {
+        "fast": {
+          "input": 8,
+          "output": 40
+        }
+      }
+    },
+    {
+      "id": "claude-opus-5-5",
+      "rates": [
+        {
+          "from": "2000-01-01",
+          "input": 4,
+          "output": 20
+        }
+      ],
+      "cacheRead": 0.05,
+      "speedRates": {
+        "fast": {
+          "input": 8,
+          "output": 40
+        }
+      }
     },
     {
       "id": "claude-opus-5",
-      "rates": [{ "from": "2000-01-01", "input": 5.0, "output": 25.0 }],
-      "speedRates": { "fast": { "input": 10.0, "output": 50.0 } }
+      "rates": [
+        {
+          "from": "2000-01-01",
+          "input": 5,
+          "output": 25
+        }
+      ],
+      "speedRates": {
+        "fast": {
+          "input": 10,
+          "output": 50
+        }
+      }
     },
     {
       "id": "claude-opus-4-8",
-      "rates": [{ "from": "2000-01-01", "input": 5.0, "output": 25.0 }],
-      "speedRates": { "fast": { "input": 10.0, "output": 50.0 } }
+      "rates": [
+        {
+          "from": "2000-01-01",
+          "input": 5,
+          "output": 25
+        }
+      ],
+      "speedRates": {
+        "fast": {
+          "input": 10,
+          "output": 50
+        }
+      }
     },
     {
       "id": "claude-opus-4-7",
-      "rates": [{ "from": "2000-01-01", "input": 5.0, "output": 25.0 }]
+      "rates": [
+        {
+          "from": "2000-01-01",
+          "input": 5,
+          "output": 25
+        }
+      ]
     },
     {
       "id": "claude-opus-4-6",
-      "rates": [{ "from": "2000-01-01", "input": 5.0, "output": 25.0 }]
+      "rates": [
+        {
+          "from": "2000-01-01",
+          "input": 5,
+          "output": 25
+        }
+      ]
     },
     {
       "id": "claude-opus-4-5",
-      "rates": [{ "from": "2000-01-01", "input": 5.0, "output": 25.0 }]
+      "rates": [
+        {
+          "from": "2000-01-01",
+          "input": 5,
+          "output": 25
+        }
+      ]
+    },
+    {
+      "id": "claude-opus-4-1",
+      "rates": [
+        {
+          "from": "2000-01-01",
+          "input": 15,
+          "output": 75
+        }
+      ]
+    },
+    {
+      "id": "claude-opus-4",
+      "rates": [
+        {
+          "from": "2000-01-01",
+          "input": 15,
+          "output": 75
+        }
+      ]
+    },
+    {
+      "id": "claude-sonnet-5-6",
+      "rates": [
+        {
+          "from": "2000-01-01",
+          "input": 2,
+          "output": 10
+        }
+      ],
+      "cacheRead": 0.05
+    },
+    {
+      "id": "claude-sonnet-5-5",
+      "rates": [
+        {
+          "from": "2000-01-01",
+          "input": 2,
+          "output": 10
+        }
+      ],
+      "cacheRead": 0.05
     },
     {
       "id": "claude-sonnet-5",
       "rates": [
-        { "from": "2000-01-01", "to": "2026-08-31", "input": 2.0, "output": 10.0, "label": "introductory" },
-        { "from": "2026-09-01", "input": 3.0, "output": 15.0 }
+        {
+          "from": "2000-01-01",
+          "input": 2,
+          "output": 10
+        }
       ]
     },
     {
       "id": "claude-sonnet-4-6",
-      "rates": [{ "from": "2000-01-01", "input": 3.0, "output": 15.0 }]
+      "rates": [
+        {
+          "from": "2000-01-01",
+          "input": 3,
+          "output": 15
+        }
+      ]
     },
     {
       "id": "claude-sonnet-4-5",
-      "rates": [{ "from": "2000-01-01", "input": 3.0, "output": 15.0 }]
+      "rates": [
+        {
+          "from": "2000-01-01",
+          "input": 3,
+          "output": 15
+        }
+      ]
+    },
+    {
+      "id": "claude-sonnet-4",
+      "rates": [
+        {
+          "from": "2000-01-01",
+          "input": 3,
+          "output": 15
+        }
+      ]
+    },
+    {
+      "id": "claude-haiku-5-5",
+      "rates": [
+        {
+          "from": "2000-01-01",
+          "input": 0.1,
+          "output": 0.5
+        }
+      ],
+      "longPrompt": {
+        "input": 0.5,
+        "output": 2.5
+      }
     },
     {
       "id": "claude-haiku-4-5",
-      "rates": [{ "from": "2000-01-01", "input": 1.0, "output": 5.0 }]
+      "rates": [
+        {
+          "from": "2000-01-01",
+          "input": 1,
+          "output": 5
+        }
+      ]
     },
     {
       "id": "claude-haiku-3-5",
-      "rates": [{ "from": "2000-01-01", "input": 0.8, "output": 4.0 }]
+      "rates": [
+        {
+          "from": "2000-01-01",
+          "input": 0.8,
+          "output": 4
+        }
+      ]
     }
   ],
   "families": [
-    { "match": "fable", "input": 10.0, "output": 50.0 },
-    { "match": "mythos", "input": 10.0, "output": 50.0 },
-    { "match": "opus", "input": 5.0, "output": 25.0 },
-    { "match": "haiku", "input": 1.0, "output": 5.0 },
-    { "match": "sonnet", "input": 3.0, "output": 15.0 }
+    {
+      "match": "fable",
+      "input": 8,
+      "output": 40
+    },
+    {
+      "match": "mythos",
+      "input": 8,
+      "output": 40
+    },
+    {
+      "match": "opus",
+      "input": 4,
+      "output": 20
+    },
+    {
+      "match": "haiku",
+      "input": 0.1,
+      "output": 0.5
+    },
+    {
+      "match": "sonnet",
+      "input": 2,
+      "output": 10
+    }
   ],
-  "fallback": { "input": 3.0, "output": 15.0 }
+  "fallback": {
+    "input": 4,
+    "output": 20
+  }
 }

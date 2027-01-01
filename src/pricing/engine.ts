@@ -41,9 +41,23 @@ export function selectWindow(windows: RateWindow[], date: string): RateWindow | 
   return best;
 }
 
+export interface RateOptions {
+  date?: string;
+  speed?: string;
+  serviceTier?: string;
+  geo?: string;
+  longPrompt?: boolean;
+}
+
 function findModel(table: RateTable, model: string): { entry: ModelRates; via: 'model' | 'alias' } | undefined {
   for (const entry of table.models) {
     if (entry.id === model) return { entry, via: 'model' };
+  }
+  // `claude-haiku-4-5-20251001` and `claude-opus-4-6[1m]` are the same model as
+  // their bare id, not an unknown one.
+  const bare = model.replace(/\[[^\]]*\]$/, '').replace(/-\d{8}$/, '');
+  for (const entry of table.models) {
+    if (entry.id === bare) return { entry, via: 'alias' };
   }
   for (const entry of table.models) {
     if (entry.aliases?.includes(model)) return { entry, via: 'alias' };
@@ -61,7 +75,7 @@ function findModel(table: RateTable, model: string): { entry: ModelRates; via: '
 export function resolveRate(
   table: RateTable,
   model: string,
-  opts: { date?: string; speed?: string; serviceTier?: string } = {}
+  opts: RateOptions = {}
 ): ResolvedRate {
   const date = toIsoDate(opts.date) ?? todayIso();
 
@@ -83,9 +97,10 @@ export function resolveRate(
     matchedBy = found.via;
 
     const speedOverride = opts.speed ? found.entry.speedRates?.[opts.speed] : undefined;
-    if (speedOverride) {
-      input = speedOverride.input;
-      output = speedOverride.output;
+    const override = speedOverride ?? (opts.longPrompt ? found.entry.longPrompt : undefined);
+    if (override) {
+      input = override.input;
+      output = override.output;
     }
   } else {
     const family = table.families.find(f => model.includes(f.match));
@@ -95,16 +110,18 @@ export function resolveRate(
     matchedBy = family ? 'family' : 'default';
   }
 
-  const tierMultiplier = table.tierMultipliers[opts.serviceTier ?? 'standard'] ?? 1;
-  input *= tierMultiplier;
-  output *= tierMultiplier;
+  const multiplier =
+    (table.tierMultipliers[opts.serviceTier ?? 'standard'] ?? 1) *
+    (table.geoMultipliers?.[opts.geo ?? ''] ?? 1);
+  input *= multiplier;
+  output *= multiplier;
 
   return {
     input,
     output,
     cacheWrite5m: input * table.multipliers.cacheWrite5m,
     cacheWrite1h: input * table.multipliers.cacheWrite1h,
-    cacheRead: input * table.multipliers.cacheRead,
+    cacheRead: input * (found?.entry.cacheRead ?? table.multipliers.cacheRead),
     estimated,
     matchedBy,
     window,
@@ -124,6 +141,8 @@ export function costOfBucket(table: RateTable, bucket: BillingBucket): CostBreak
     date: bucket.date,
     speed: bucket.speed,
     serviceTier: bucket.serviceTier,
+    geo: bucket.geo,
+    longPrompt: bucket.longPrompt,
   });
 
   const st = table.serverTools;

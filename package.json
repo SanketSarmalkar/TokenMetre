@@ -1,13 +1,19 @@
 {
   "name": "token-metre",
   "displayName": "TokenMetre",
-  "description": "Token usage, cost estimation, and session analytics for Claude Code",
+  "description": "Claude Code cost dashboard: live meter, budgets, subagent costs, and spend by project, branch and model",
   "publisher": "vidyudanulaboratories",
-  "version": "2.0.1",
+  "version": "3.0.0",
   "icon": "media/icon.png",
   "license": "MIT",
-  "engines": { "vscode": "^1.85.0" },
-  "categories": ["AI", "Visualization", "Other"],
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "AI",
+    "Visualization",
+    "Other"
+  ],
   "keywords": [
     "claude",
     "claude code",
@@ -17,9 +23,14 @@
     "cost",
     "cost estimation",
     "usage analytics",
-    "llm"
+    "llm",
+    "dashboard",
+    "budget",
+    "subagents"
   ],
-  "activationEvents": ["onStartupFinished"],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "main": "./out/extension.js",
   "contributes": {
     "viewsContainers": {
@@ -45,9 +56,33 @@
     },
     "commands": [
       {
+        "command": "claudeTokens.openDashboard",
+        "title": "Open Dashboard",
+        "category": "TokenMetre",
+        "icon": "$(dashboard)"
+      },
+      {
+        "command": "claudeTokens.findSession",
+        "title": "Find Session",
+        "category": "TokenMetre",
+        "icon": "$(search)"
+      },
+      {
+        "command": "claudeTokens.openActiveSession",
+        "title": "Open Active Session Report",
+        "category": "TokenMetre"
+      },
+      {
         "command": "claudeTokens.refresh",
-        "title": "Refresh Sessions",
+        "title": "Refresh",
+        "category": "TokenMetre",
         "icon": "$(refresh)"
+      },
+      {
+        "command": "claudeTokens.rebuildIndex",
+        "title": "Rebuild Session Index",
+        "category": "TokenMetre",
+        "icon": "$(sync)"
       },
       {
         "command": "claudeTokens.openSession",
@@ -57,15 +92,6 @@
         "command": "claudeTokens.openPeriod",
         "title": "Open Period Report",
         "icon": "$(graph)"
-      },
-      {
-        "command": "claudeTokens.openActiveSession",
-        "title": "TokenMetre: Open Active Session Report"
-      },
-      {
-        "command": "claudeTokens.rebuildIndex",
-        "title": "TokenMetre: Rebuild Session Index",
-        "icon": "$(sync)"
       }
     ],
     "configuration": {
@@ -78,23 +104,54 @@
         },
         "tokenMetre.statusBar.format": {
           "type": "string",
-          "enum": ["cost", "tokens", "both"],
+          "enum": [
+            "cost",
+            "tokens",
+            "both"
+          ],
           "default": "both",
           "description": "What the status bar meter displays."
+        },
+        "tokenMetre.budget.daily": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "description": "Estimated US dollars per day, across all projects. You are warned at 80% and 100%. 0 turns it off."
+        },
+        "tokenMetre.budget.monthly": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "description": "Estimated US dollars per calendar month, across all projects. You are warned at 80% and 100%. 0 turns it off."
         }
       }
     },
     "menus": {
+      "commandPalette": [
+        {
+          "command": "claudeTokens.openSession",
+          "when": "false"
+        },
+        {
+          "command": "claudeTokens.openPeriod",
+          "when": "false"
+        }
+      ],
       "view/title": [
         {
-          "command": "claudeTokens.refresh",
+          "command": "claudeTokens.openDashboard",
+          "when": "view == claudeTokens.sessions || view == claudeTokens.aggregates",
+          "group": "navigation@1"
+        },
+        {
+          "command": "claudeTokens.findSession",
           "when": "view == claudeTokens.sessions",
-          "group": "navigation"
+          "group": "navigation@2"
         },
         {
           "command": "claudeTokens.refresh",
-          "when": "view == claudeTokens.aggregates",
-          "group": "navigation"
+          "when": "view == claudeTokens.sessions || view == claudeTokens.aggregates",
+          "group": "navigation@3"
         }
       ]
     }

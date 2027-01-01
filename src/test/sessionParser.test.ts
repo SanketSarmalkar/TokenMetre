@@ -9,12 +9,12 @@ import { parseSession, SessionReport } from '../sessionParser';
 let seq = 0;
 
 /** Write entries to a temp .jsonl and parse it, the way the extension would. */
-function parse(entries: unknown[]): SessionReport {
+async function parse(entries: unknown[]): Promise<SessionReport> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tokenmetre-'));
   const file = path.join(dir, `session-${seq++}.jsonl`);
   fs.writeFileSync(file, entries.map(e => JSON.stringify(e)).join('\n'), 'utf-8');
   try {
-    return parseSession(file);
+    return await parseSession(file);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -58,8 +58,8 @@ function assistant(
 
 // --- Answer capture ---------------------------------------------------------
 
-test('captures Claude reply text for a turn', () => {
-  const r = parse([
+test('captures Claude reply text for a turn', async () => {
+  const r = await parse([
     user('u1', 'what is this'),
     assistant('a1', 'u1', 'm1', [{ type: 'text', text: 'It is a parser.' }]),
   ]);
@@ -68,10 +68,10 @@ test('captures Claude reply text for a turn', () => {
   assert.equal(r.turns[0].answer, 'It is a parser.');
 });
 
-test('joins reply text split across lines sharing one message.id', () => {
+test('joins reply text split across lines sharing one message.id', async () => {
   // Claude Code writes one content block per line; lines of the same response
   // share message.id and repeat identical usage.
-  const r = parse([
+  const r = await parse([
     user('u1', 'explain'),
     assistant('a1', 'u1', 'm1', [{ type: 'thinking', thinking: 'hmm' }]),
     assistant('a2', 'a1', 'm1', [{ type: 'text', text: 'First part.' }]),
@@ -80,8 +80,8 @@ test('joins reply text split across lines sharing one message.id', () => {
   assert.equal(r.turns[0].answer, 'First part.\n\nSecond part.');
 });
 
-test('thinking blocks are excluded from the visible answer', () => {
-  const r = parse([
+test('thinking blocks are excluded from the visible answer', async () => {
+  const r = await parse([
     user('u1', 'q'),
     assistant('a1', 'u1', 'm1', [{ type: 'thinking', thinking: 'internal reasoning' }]),
     assistant('a2', 'a1', 'm1', [{ type: 'text', text: 'visible' }]),
@@ -89,16 +89,16 @@ test('thinking blocks are excluded from the visible answer', () => {
   assert.equal(r.turns[0].answer, 'visible');
 });
 
-test('a tool-only turn has an empty answer rather than junk', () => {
-  const r = parse([
+test('a tool-only turn has an empty answer rather than junk', async () => {
+  const r = await parse([
     user('u1', 'run it'),
     assistant('a1', 'u1', 'm1', [{ type: 'tool_use', id: 't1', name: 'Bash', input: {} }]),
   ]);
   assert.equal(r.turns[0].answer, '');
 });
 
-test('answers accumulate across several replies in one turn', () => {
-  const r = parse([
+test('answers accumulate across several replies in one turn', async () => {
+  const r = await parse([
     user('u1', 'do a then b'),
     assistant('a1', 'u1', 'm1', [{ type: 'text', text: 'Doing a.' }]),
     assistant('a2', 'a1', 'm2', [{ type: 'text', text: 'Doing b.' }]),
@@ -107,8 +107,8 @@ test('answers accumulate across several replies in one turn', () => {
   assert.equal(r.turns[0].apiCalls, 2);
 });
 
-test('each turn keeps its own answer', () => {
-  const r = parse([
+test('each turn keeps its own answer', async () => {
+  const r = await parse([
     user('u1', 'first'),
     assistant('a1', 'u1', 'm1', [{ type: 'text', text: 'reply one' }]),
     user('u2', 'second', { parentUuid: 'a1' }),
@@ -121,8 +121,8 @@ test('each turn keeps its own answer', () => {
 
 // --- Usage accounting -------------------------------------------------------
 
-test('usage is counted once per message.id despite repeated lines', () => {
-  const r = parse([
+test('usage is counted once per message.id despite repeated lines', async () => {
+  const r = await parse([
     user('u1', 'q'),
     assistant('a1', 'u1', 'm1', [{ type: 'thinking', thinking: 'x' }]),
     assistant('a2', 'a1', 'm1', [{ type: 'text', text: 'y' }]),
@@ -132,8 +132,8 @@ test('usage is counted once per message.id despite repeated lines', () => {
   assert.equal(r.totalOutput, 100);
 });
 
-test('splits cache creation by TTL', () => {
-  const r = parse([
+test('splits cache creation by TTL', async () => {
+  const r = await parse([
     user('u1', 'q'),
     assistant('a1', 'u1', 'm1', [{ type: 'text', text: 'a' }], {
       message: {
@@ -149,8 +149,8 @@ test('splits cache creation by TTL', () => {
   assert.equal(r.totalCacheCreation1h, 700);
 });
 
-test('legacy flat cache_creation_input_tokens bills as 5m', () => {
-  const r = parse([
+test('legacy flat cache_creation_input_tokens bills as 5m', async () => {
+  const r = await parse([
     user('u1', 'q'),
     {
       type: 'assistant', uuid: 'a1', parentUuid: 'u1', timestamp: TS,
@@ -164,8 +164,8 @@ test('legacy flat cache_creation_input_tokens bills as 5m', () => {
   assert.equal(r.turns[0].cacheCreation1hTokens, 0);
 });
 
-test('captures thinking tokens', () => {
-  const r = parse([
+test('captures thinking tokens', async () => {
+  const r = await parse([
     user('u1', 'q'),
     assistant('a1', 'u1', 'm1', [{ type: 'text', text: 'a' }]),
   ]);
@@ -173,8 +173,8 @@ test('captures thinking tokens', () => {
   assert.equal(r.totalThinking, 40);
 });
 
-test('buckets split by speed and service tier', () => {
-  const r = parse([
+test('buckets split by speed and service tier', async () => {
+  const r = await parse([
     user('u1', 'q'),
     assistant('a1', 'u1', 'm1', [{ type: 'text', text: 'a' }]),
     {
@@ -191,8 +191,8 @@ test('buckets split by speed and service tier', () => {
   assert.ok(buckets.every(b => b.model === 'claude-opus-5'));
 });
 
-test('same model, same speed and tier stays one bucket', () => {
-  const r = parse([
+test('same model, same speed and tier stays one bucket', async () => {
+  const r = await parse([
     user('u1', 'q'),
     assistant('a1', 'u1', 'm1', [{ type: 'text', text: 'a' }]),
     assistant('a2', 'a1', 'm2', [{ type: 'text', text: 'b' }]),
@@ -201,16 +201,16 @@ test('same model, same speed and tier stays one bucket', () => {
   assert.equal(r.turns[0].models[0].apiCalls, 2);
 });
 
-test('bucket carries the date of its first call for date-ranged pricing', () => {
-  const r = parse([
+test('bucket carries the date of its first call for date-ranged pricing', async () => {
+  const r = await parse([
     user('u1', 'q'),
     assistant('a1', 'u1', 'm1', [{ type: 'text', text: 'a' }]),
   ]);
   assert.equal(r.turns[0].models[0].date, '2026-09-07');
 });
 
-test('counts server tool requests', () => {
-  const r = parse([
+test('counts server tool requests', async () => {
+  const r = await parse([
     user('u1', 'q'),
     {
       type: 'assistant', uuid: 'a1', parentUuid: 'u1', timestamp: TS,
@@ -226,8 +226,8 @@ test('counts server tool requests', () => {
 
 // --- Attribution ------------------------------------------------------------
 
-test('usage with no reachable question is reported, not dropped', () => {
-  const r = parse([
+test('usage with no reachable question is reported, not dropped', async () => {
+  const r = await parse([
     user('u1', 'q'),
     assistant('a1', 'u1', 'm1', [{ type: 'text', text: 'attributed' }]),
     assistant('a2', 'missing-parent', 'm2', [{ type: 'text', text: 'orphan' }]),
@@ -240,8 +240,8 @@ test('usage with no reachable question is reported, not dropped', () => {
   assert.equal(r.totalApiCalls, 2);
 });
 
-test('unattributed usage appears in the model summary', () => {
-  const r = parse([
+test('unattributed usage appears in the model summary', async () => {
+  const r = await parse([
     user('u1', 'q'),
     assistant('a1', 'u1', 'm1', [{ type: 'text', text: 'ok' }]),
     assistant('a2', 'missing-parent', 'm2', [{ type: 'text', text: 'orphan' }]),
@@ -250,16 +250,16 @@ test('unattributed usage appears in the model summary', () => {
   assert.equal(total, 2);
 });
 
-test('unattributed is null when everything is attributed', () => {
-  const r = parse([
+test('unattributed is null when everything is attributed', async () => {
+  const r = await parse([
     user('u1', 'q'),
     assistant('a1', 'u1', 'm1', [{ type: 'text', text: 'ok' }]),
   ]);
   assert.equal(r.unattributed, null);
 });
 
-test('usage is attributed through a chain of tool calls', () => {
-  const r = parse([
+test('usage is attributed through a chain of tool calls', async () => {
+  const r = await parse([
     user('u1', 'q'),
     assistant('a1', 'u1', 'm1', [{ type: 'tool_use', id: 't1', name: 'Bash', input: {} }]),
     { type: 'user', uuid: 'tr1', parentUuid: 'a1', timestamp: TS, message: { content: [{ type: 'tool_result', tool_use_id: 't1' }] } },
@@ -270,8 +270,8 @@ test('usage is attributed through a chain of tool calls', () => {
   assert.equal(r.turns[0].answer, 'done');
 });
 
-test('meta entries are not treated as questions', () => {
-  const r = parse([
+test('meta entries are not treated as questions', async () => {
+  const r = await parse([
     { type: 'user', uuid: 'meta1', parentUuid: null, isMeta: true, timestamp: TS, message: { content: [{ type: 'text', text: 'system note' }] } },
     user('u1', 'real question', { parentUuid: 'meta1' }),
     assistant('a1', 'u1', 'm1', [{ type: 'text', text: 'ok' }]),
@@ -282,7 +282,7 @@ test('meta entries are not treated as questions', () => {
 
 // --- Robustness -------------------------------------------------------------
 
-test('malformed lines are skipped without losing the rest', () => {
+test('malformed lines are skipped without losing the rest', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tokenmetre-'));
   const file = path.join(dir, 'broken.jsonl');
   fs.writeFileSync(file, [
@@ -292,7 +292,7 @@ test('malformed lines are skipped without losing the rest', () => {
     JSON.stringify(assistant('a1', 'u1', 'm1', [{ type: 'text', text: 'ok' }])),
   ].join('\n'), 'utf-8');
   try {
-    const r = parseSession(file);
+    const r = await parseSession(file);
     assert.equal(r.turns.length, 1);
     assert.equal(r.turns[0].answer, 'ok');
   } finally {
@@ -300,15 +300,15 @@ test('malformed lines are skipped without losing the rest', () => {
   }
 });
 
-test('a session with no assistant entries yields no turns', () => {
-  const r = parse([user('u1', 'unanswered')]);
+test('a session with no assistant entries yields no turns', async () => {
+  const r = await parse([user('u1', 'unanswered')]);
   assert.equal(r.turns.length, 0);
   assert.equal(r.totalApiCalls, 0);
   assert.equal(r.unattributed, null);
 });
 
-test('project path and git branch are picked up', () => {
-  const r = parse([
+test('project path and git branch are picked up', async () => {
+  const r = await parse([
     user('u1', 'q'),
     assistant('a1', 'u1', 'm1', [{ type: 'text', text: 'ok' }]),
   ]);
@@ -317,8 +317,8 @@ test('project path and git branch are picked up', () => {
   assert.equal(r.date, '2026-09-07');
 });
 
-test('slash commands render as the command label', () => {
-  const r = parse([
+test('slash commands render as the command label', async () => {
+  const r = await parse([
     user('u1', '<command-name>/review</command-name><command-args>src/</command-args>'),
     assistant('a1', 'u1', 'm1', [{ type: 'text', text: 'ok' }]),
   ]);
