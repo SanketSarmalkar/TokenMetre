@@ -247,9 +247,10 @@ test('shipped table prices current models correctly', () => {
   }
 });
 
-test('shipped table applies the Sonnet 5 introductory window', () => {
-  assert.equal(resolveRate(RATES, 'claude-sonnet-5', { date: '2026-08-15' }).input, 2);
-  assert.equal(resolveRate(RATES, 'claude-sonnet-5', { date: '2026-09-01' }).input, 3);
+test('Sonnet 5 stays at its launch price: the September 2026 rise was cancelled', () => {
+  for (const date of ['2026-08-15', '2026-09-01', '2027-01-01']) {
+    assert.equal(resolveRate(RATES, 'claude-sonnet-5', { date }).input, 2);
+  }
 });
 
 test('shipped table prices Opus fast mode above standard', () => {

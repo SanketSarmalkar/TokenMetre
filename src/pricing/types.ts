@@ -23,6 +23,10 @@ export interface ModelRates {
   rates: RateWindow[];
   /** Overrides keyed by `usage.speed`, e.g. `fast` on Opus 5 / 4.8. */
   speedRates?: Record<string, SpeedRate>;
+  /** Cache-read multiplier for this model, when it differs from the table's. */
+  cacheRead?: number;
+  /** Rates for requests whose whole prompt exceeds 100K tokens. */
+  longPrompt?: SpeedRate;
 }
 
 export interface FamilyRate {
@@ -42,6 +46,8 @@ export interface RateTable {
     cacheRead: number;
   };
   tierMultipliers: Record<string, number>;
+  /** Keyed by `usage.inference_geo`; anything unlisted is 1x. */
+  geoMultipliers?: Record<string, number>;
   serverTools: {
     verified: boolean;
     webSearchPer1000Requests: number;
@@ -65,6 +71,10 @@ export interface BillingBucket {
   serviceTier?: string;
   /** ISO date (or full timestamp) the usage occurred, for date-ranged rates. */
   date?: string;
+  /** `usage.inference_geo` — `us` carries a premium over `global`. */
+  geo?: string;
+  /** Every request in this bucket had a prompt over 100K tokens. */
+  longPrompt?: boolean;
   inputTokens: number;
   outputTokens: number;
   /** `usage.cache_creation.ephemeral_5m_input_tokens` — billed at 1.25x input. */

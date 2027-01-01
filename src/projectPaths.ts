@@ -2,9 +2,20 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { projectsDir } from './sessionIndex';
 
-/** Claude Code encodes a project's cwd by replacing path separators with `-`. */
+/** Claude Code encodes a project's cwd by replacing everything but letters and digits with `-`. */
 export function encodeProjectDir(cwd: string): string {
-  return cwd.replace(/[/\\]/g, '-');
+  return cwd.replace(/[^a-zA-Z0-9]/g, '-');
+}
+
+/** The start of a file. Logs can be hundreds of megabytes; `cwd` is near the top. */
+function readHead(file: string, bytes = 256 * 1024): string {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const buf = Buffer.alloc(bytes);
+    return buf.toString('utf-8', 0, fs.readSync(fd, buf, 0, bytes, 0));
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 /** First `cwd` recorded in a project directory, used to confirm a match. */
@@ -12,8 +23,7 @@ export function readProjectCwd(dir: string): string {
   try {
     const files = fs.readdirSync(dir).filter(f => f.endsWith('.jsonl'));
     if (files.length === 0) return '';
-    const head = fs.readFileSync(path.join(dir, files[0]), 'utf-8').split('\n').slice(0, 20);
-    for (const line of head) {
+    for (const line of readHead(path.join(dir, files[0])).split('\n')) {
       try {
         const obj = JSON.parse(line) as { cwd?: string };
         if (obj.cwd) return obj.cwd;

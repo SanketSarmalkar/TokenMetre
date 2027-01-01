@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
-import { ModelUsage } from './sessionParser';
+import { fmtTokens, shortModel } from './format';
+import { ModelUsage, totalTokens } from './usage';
 import { SessionIndex } from './sessionIndex';
 import { calcCost, fmtCost } from './pricing';
 
@@ -23,15 +24,10 @@ interface AggStat {
 
 export type GroupLevel = 'daily' | 'monthly' | 'yearly';
 
-function fmtTok(t: number): string {
-  if (t >= 1_000_000) return `${(t / 1_000_000).toFixed(2)}M`;
-  if (t >= 1_000)     return `${(t / 1_000).toFixed(1)}K`;
-  return String(t);
-}
-
 export class GroupItem extends vscode.TreeItem {
   constructor(public readonly level: GroupLevel, label: string, count: number) {
     super(`${label}  (${count})`, vscode.TreeItemCollapsibleState.Collapsed);
+    this.id = level;
     this.contextValue = 'aggregateGroup';
   }
 }
@@ -44,7 +40,7 @@ export class PeriodItem extends vscode.TreeItem {
   ) {
     super(period, vscode.TreeItemCollapsibleState.Collapsed);
     const sessions = stat.sessionIds.size;
-    this.description = `${sessions} sess · ${fmtTok(stat.totalTokens)} tok · ${fmtCost(stat.cost)}`;
+    this.description = `${sessions} sess · ${fmtTokens(stat.totalTokens)} tok · ${fmtCost(stat.cost)}`;
     this.tooltip = new vscode.MarkdownString(
       `**${period}**\n\nSessions: ${sessions}\nAPI calls: ${stat.apiCalls}\n` +
       `Tokens: ${stat.totalTokens.toLocaleString()}\nEst. cost: ${fmtCost(stat.cost)}`
@@ -54,15 +50,16 @@ export class PeriodItem extends vscode.TreeItem {
       title: 'Open Period Report',
       arguments: [this],
     };
+    this.id = `${level}:${period}`;
     this.contextValue = 'aggregatePeriod';
   }
 }
 
 export class ModelAggItem extends vscode.TreeItem {
   constructor(model: string, stat: ModelAggStat) {
-    super(model.replace(/^claude-/, ''), vscode.TreeItemCollapsibleState.None);
+    super(shortModel(model), vscode.TreeItemCollapsibleState.None);
     const t = stat.inputTokens + stat.cacheCreationTokens + stat.cacheReadTokens + stat.outputTokens;
-    this.description = `×${stat.apiCalls} · ${fmtTok(t)} tok · ${fmtCost(stat.cost)}`;
+    this.description = `×${stat.apiCalls} · ${fmtTokens(t)} tok · ${fmtCost(stat.cost)}`;
     this.tooltip = new vscode.MarkdownString(
       `**${model}**\n\nAPI calls: ${stat.apiCalls}\n` +
       `Input: ${stat.inputTokens.toLocaleString()}\nCache+: ${stat.cacheCreationTokens.toLocaleString()}\n` +
@@ -84,7 +81,7 @@ export class AggregatesProvider implements vscode.TreeDataProvider<AnyItem> {
   private yearly  = new Map<string, AggStat>();
   private built   = false;
 
-  constructor(private readonly index: SessionIndex) {}
+  constructor(private readonly index: SessionIndex, private readonly scan: () => Promise<unknown>) {}
 
   refresh(): void {
     this.built = false;
@@ -133,11 +130,11 @@ export class AggregatesProvider implements vscode.TreeDataProvider<AnyItem> {
    * pricing change takes effect without reindexing.
    */
   private async build(): Promise<void> {
+    await this.scan();
     this.daily.clear();
     this.monthly.clear();
     this.yearly.clear();
 
-    await this.index.refresh();
 
     for (const session of this.index.entries()) {
       for (const [day, buckets] of Object.entries(session.days)) {
@@ -151,7 +148,7 @@ export class AggregatesProvider implements vscode.TreeDataProvider<AnyItem> {
           if (!map.has(key)) {
             map.set(key, { sessionIds: new Set(), apiCalls: 0, totalTokens: 0, cost: 0, modelMap: new Map() });
           }
-          this.addBuckets(map.get(key)!, session.sessionId, buckets);
+          this.addBuckets(map.get(key)!, session.file, buckets);
         }
       }
     }
@@ -164,7 +161,7 @@ export class AggregatesProvider implements vscode.TreeDataProvider<AnyItem> {
     for (const b of buckets) {
       const cost = calcCost([b]);
       stat.apiCalls += b.apiCalls;
-      stat.totalTokens += b.inputTokens + b.cacheCreationTokens + b.cacheReadTokens + b.outputTokens;
+      stat.totalTokens += totalTokens(b);
       stat.cost += cost;
 
       if (!stat.modelMap.has(b.model)) {

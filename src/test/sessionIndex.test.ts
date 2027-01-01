@@ -4,7 +4,9 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
-import { SessionIndex, UsageAccumulator, localDay, readLinesFrom } from '../sessionIndex';
+import { FileEntry, SessionIndex, UsageAccumulator } from '../sessionIndex';
+import { localDay } from '../format';
+import { readLinesFrom } from '../lineReader';
 import { encodeProjectDir, findProjectDir, newestSessionFile } from '../projectPaths';
 import { calcCost } from '../pricing';
 
@@ -113,6 +115,16 @@ test('readLinesFrom handles multi-byte characters split across chunks', async ()
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+/** What the index would store for an accumulator. */
+function entryOf(acc: UsageAccumulator): FileEntry {
+  return {
+    file: 'x', sessionId: 'x', projectDir: 'x', projectPath: acc.projectPath, gitBranch: acc.gitBranch,
+    title: acc.title, firstPrompt: acc.firstPrompt, firstTimestamp: acc.firstTimestamp,
+    lastTimestamp: acc.lastTimestamp, turns: acc.turns, spawned: acc.spawned, calls: acc.calls,
+    offset: 0, mtimeMs: 0,
+  };
+}
+
 // --- UsageAccumulator -------------------------------------------------------
 
 test('accumulator counts one API call per message.id run', () => {
@@ -146,15 +158,9 @@ test('accumulator hydrates from a stored entry without losing counts', () => {
   const acc = new UsageAccumulator();
   for (const l of sessionLines()) acc.consumeLine(l);
 
-  const restored = UsageAccumulator.hydrate({
-    file: 'x', sessionId: 'x', projectDir: 'x', projectPath: acc.projectPath, gitBranch: acc.gitBranch,
-    firstTimestamp: acc.firstTimestamp, lastTimestamp: acc.lastTimestamp, turns: acc.turns,
-    days: acc.toDays(), offset: 0, mtimeMs: 0, lastMsgId: acc.lastMsgId,
-  });
-
+  const restored = UsageAccumulator.hydrate(entryOf(acc));
   assert.equal(restored.turns, acc.turns);
-  assert.equal(restored.lastMsgId, acc.lastMsgId);
-  assert.deepEqual(restored.toDays(), acc.toDays());
+  assert.deepEqual(restored.allBuckets(), acc.allBuckets());
 });
 
 test('hydrated accumulator does not recount a response split across the resume boundary', () => {
@@ -162,11 +168,7 @@ test('hydrated accumulator does not recount a response split across the resume b
   const first = new UsageAccumulator();
   first.consumeLine(assistantLine('m1'));
 
-  const resumed = UsageAccumulator.hydrate({
-    file: 'x', sessionId: 'x', projectDir: 'x', projectPath: '', gitBranch: '',
-    firstTimestamp: first.firstTimestamp, lastTimestamp: first.lastTimestamp, turns: first.turns,
-    days: first.toDays(), offset: 0, mtimeMs: 0, lastMsgId: first.lastMsgId,
-  });
+  const resumed = UsageAccumulator.hydrate(entryOf(first));
   resumed.consumeLine(assistantLine('m1'));
 
   assert.equal(resumed.allBuckets()[0].apiCalls, 1);
