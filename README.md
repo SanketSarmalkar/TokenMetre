@@ -4,6 +4,10 @@
 
 Claude Code logs every session under `~/.claude/projects/`. TokenMetre reads those logs and prices them. Everything stays on your machine: it makes no network requests.
 
+![TokenMetre dashboard: spend by day stacked by model, budgets, the 5-hour window and a model breakdown](docs/images/dashboard.png)
+
+<sub>Screenshots use sample data.</sub>
+
 ---
 
 ## Dashboard
@@ -25,13 +29,13 @@ Set `tokenMetre.budget.daily` or `tokenMetre.budget.monthly` in dollars. You get
 
 ## Status bar
 
-```
-⏻ $9.13 · 9.67M
-```
+<img src="docs/images/status-bar.png" width="340" alt="Status bar meter with its hover: session cost, context size, subagents, budgets and burn rate">
 
 The session in this window, subagents included, updated as it runs. Hover for context size, subagent cost, today's spend and the 5-hour window. Click for the full report.
 
 ## Session report
+
+![Session report: cost summary, context size per call, and one row per question](docs/images/session-report.png)
 
 One row per question, with Claude's reply, the models used, every token count and the cost. It also shows:
 
