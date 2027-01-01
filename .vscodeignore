@@ -1,6 +1,7 @@
 .vscode/**
 .gitignore
 src/**
+docs/**
 out/test/**
 out/**/*.js.map
 node_modules/**

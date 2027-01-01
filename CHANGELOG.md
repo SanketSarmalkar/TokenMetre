@@ -5,6 +5,17 @@ All notable changes to TokenMetre are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.1] — 2027-01-01
+
+### Fixed
+
+- Filtering the dashboard to one project no longer compares that project's spend with
+  the budget for all projects.
+
+### Added
+
+- Screenshots in the README.
+
 ## [3.0.0] — 2027-01-01
 
 **Totals will go up.** Earlier versions never read subagent logs. On the corpus this
@@ -120,6 +131,7 @@ Initial release.
 - Period report webview
 - CSV export for session and period reports
 
+[3.0.1]: https://github.com/SanketSarmalkar/TokenMetre/releases/tag/v3.0.1
 [3.0.0]: https://github.com/SanketSarmalkar/TokenMetre/releases/tag/v3.0.0
 [2.0.1]: https://github.com/SanketSarmalkar/TokenMetre/releases/tag/v2.0.1
 [0.0.1]: https://github.com/SanketSarmalkar/TokenMetre/releases/tag/v0.0.1

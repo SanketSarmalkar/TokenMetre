@@ -3,7 +3,7 @@
   "displayName": "TokenMetre",
   "description": "Claude Code cost dashboard: live meter, budgets, subagent costs, and spend by project, branch and model",
   "publisher": "vidyudanulaboratories",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "icon": "media/icon.png",
   "license": "MIT",
   "engines": {
