@@ -239,7 +239,8 @@
         el('div', { class: 'seg', role: 'group', 'aria-label': 'Date range' }, RANGES.map(([days, label]) =>
           el('button', { 'aria-pressed': String(query.days === days), onclick: () => ask({ days }) }, label))),
         el('button', { class: 'plain', onclick: () => vscode.postMessage({ type: 'exportCsv', ...query }) }, 'Export CSV')),
-      tiles(d, msg.budgets),
+      // Budgets cover every project, so one project's spend isn't a share of them.
+      tiles(d, query.project ? { daily: 0, monthly: 0 } : msg.budgets),
       ...(d.calls === 0 ? [el('div', { class: 'empty' }, 'No Claude Code usage in this range. Try a longer one.')] : [
         spendChart(d, colors),
         insights(d),
