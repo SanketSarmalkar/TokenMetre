@@ -1,9 +1,7 @@
 import * as vscode from 'vscode';
-import * as fs from 'fs';
-import * as path from 'path';
-import * as os from 'os';
-import { parseSession, ModelUsage } from './sessionParser';
-import { modelPricing, fmtCost } from './pricing';
+import { ModelUsage } from './sessionParser';
+import { SessionIndex } from './sessionIndex';
+import { calcCost, fmtCost } from './pricing';
 
 interface ModelAggStat {
   apiCalls: number;
@@ -11,11 +9,12 @@ interface ModelAggStat {
   outputTokens: number;
   cacheCreationTokens: number;
   cacheReadTokens: number;
+  thinkingTokens: number;
   cost: number;
 }
 
 interface AggStat {
-  sessions: number;
+  sessionIds: Set<string>;
   apiCalls: number;
   totalTokens: number;
   cost: number;
@@ -28,16 +27,6 @@ function fmtTok(t: number): string {
   if (t >= 1_000_000) return `${(t / 1_000_000).toFixed(2)}M`;
   if (t >= 1_000)     return `${(t / 1_000).toFixed(1)}K`;
   return String(t);
-}
-
-function modelCost(m: ModelUsage): number {
-  const p = modelPricing(m.model);
-  return (
-    m.inputTokens         * p.input      +
-    m.outputTokens        * p.output     +
-    m.cacheCreationTokens * p.cacheWrite +
-    m.cacheReadTokens     * p.cacheRead
-  ) / 1_000_000;
 }
 
 export class GroupItem extends vscode.TreeItem {
@@ -54,9 +43,10 @@ export class PeriodItem extends vscode.TreeItem {
     stat: AggStat,
   ) {
     super(period, vscode.TreeItemCollapsibleState.Collapsed);
-    this.description = `${stat.sessions} sess · ${fmtTok(stat.totalTokens)} tok · ${fmtCost(stat.cost)}`;
+    const sessions = stat.sessionIds.size;
+    this.description = `${sessions} sess · ${fmtTok(stat.totalTokens)} tok · ${fmtCost(stat.cost)}`;
     this.tooltip = new vscode.MarkdownString(
-      `**${period}**\n\nSessions: ${stat.sessions}\nAPI calls: ${stat.apiCalls}\n` +
+      `**${period}**\n\nSessions: ${sessions}\nAPI calls: ${stat.apiCalls}\n` +
       `Tokens: ${stat.totalTokens.toLocaleString()}\nEst. cost: ${fmtCost(stat.cost)}`
     );
     this.command = {
@@ -77,7 +67,7 @@ export class ModelAggItem extends vscode.TreeItem {
       `**${model}**\n\nAPI calls: ${stat.apiCalls}\n` +
       `Input: ${stat.inputTokens.toLocaleString()}\nCache+: ${stat.cacheCreationTokens.toLocaleString()}\n` +
       `Cache~: ${stat.cacheReadTokens.toLocaleString()}\nOutput: ${stat.outputTokens.toLocaleString()}\n` +
-      `Est. cost: ${fmtCost(stat.cost)}`
+      `Thinking: ${stat.thinkingTokens.toLocaleString()}\nEst. cost: ${fmtCost(stat.cost)}`
     );
     this.contextValue = 'aggregateModel';
   }
@@ -92,10 +82,12 @@ export class AggregatesProvider implements vscode.TreeDataProvider<AnyItem> {
   private daily   = new Map<string, AggStat>();
   private monthly = new Map<string, AggStat>();
   private yearly  = new Map<string, AggStat>();
-  private loaded  = false;
+  private built   = false;
+
+  constructor(private readonly index: SessionIndex) {}
 
   refresh(): void {
-    this.loaded = false;
+    this.built = false;
     this._onDidChangeTreeData.fire();
   }
 
@@ -105,7 +97,7 @@ export class AggregatesProvider implements vscode.TreeDataProvider<AnyItem> {
 
   async getChildren(element?: AnyItem): Promise<AnyItem[]> {
     if (!element) {
-      if (!this.loaded) await this.loadAll();
+      if (!this.built) await this.build();
       return [
         new GroupItem('daily',   'Daily',   this.daily.size),
         new GroupItem('monthly', 'Monthly', this.monthly.size),
@@ -114,19 +106,14 @@ export class AggregatesProvider implements vscode.TreeDataProvider<AnyItem> {
     }
 
     if (element instanceof GroupItem) {
-      const map = element.level === 'daily'  ? this.daily
-               : element.level === 'monthly' ? this.monthly
-               : this.yearly;
+      const map = this.mapFor(element.level);
       return Array.from(map.entries())
         .sort(([a], [b]) => b.localeCompare(a))
         .map(([period, stat]) => new PeriodItem(period, element.level, stat));
     }
 
     if (element instanceof PeriodItem) {
-      const map = element.level === 'daily'  ? this.daily
-               : element.level === 'monthly' ? this.monthly
-               : this.yearly;
-      const stat = map.get(element.period);
+      const stat = this.mapFor(element.level).get(element.period);
       if (!stat) return [];
       return Array.from(stat.modelMap.entries())
         .sort(([, a], [, b]) => b.cost - a.cost)
@@ -136,70 +123,64 @@ export class AggregatesProvider implements vscode.TreeDataProvider<AnyItem> {
     return [];
   }
 
-  private async loadAll(): Promise<void> {
+  private mapFor(level: GroupLevel): Map<string, AggStat> {
+    return level === 'daily' ? this.daily : level === 'monthly' ? this.monthly : this.yearly;
+  }
+
+  /**
+   * Roll the index up into day/month/year buckets. This walks stored token
+   * counts only — no session file is reopened, and cost is applied here so a
+   * pricing change takes effect without reindexing.
+   */
+  private async build(): Promise<void> {
     this.daily.clear();
     this.monthly.clear();
     this.yearly.clear();
 
-    const projectsDir = path.join(os.homedir(), '.claude', 'projects');
-    if (!fs.existsSync(projectsDir)) { this.loaded = true; return; }
+    await this.index.refresh();
 
-    const projectDirs = fs.readdirSync(projectsDir, { withFileTypes: true })
-      .filter(d => d.isDirectory())
-      .map(d => path.join(projectsDir, d.name));
-
-    for (const dir of projectDirs) {
-      const files = fs.readdirSync(dir).filter(f => f.endsWith('.jsonl'));
-      for (const file of files) {
-        try {
-          const report = parseSession(path.join(dir, file));
-          if (!report.date) continue;
-
-          const totalTokens = report.totalInput + report.totalCacheCreation +
-                              report.totalCacheRead + report.totalOutput;
-
-          // Pre-compute per-model costs once for this session
-          const modelEntries = report.modelSummary.map(m => ({ m, cost: modelCost(m) }));
-          const sessionCost  = modelEntries.reduce((s, e) => s + e.cost, 0);
-
-          const day   = report.date;
-          const month = report.date.slice(0, 7);
-          const year  = report.date.slice(0, 4);
-
-          for (const [map, key] of [
-            [this.daily,   day  ] as const,
-            [this.monthly, month] as const,
-            [this.yearly,  year ] as const,
-          ]) {
-            if (!map.has(key)) {
-              map.set(key, { sessions: 0, apiCalls: 0, totalTokens: 0, cost: 0, modelMap: new Map() });
-            }
-            const bucket = map.get(key)!;
-            bucket.sessions++;
-            bucket.apiCalls    += report.totalApiCalls;
-            bucket.totalTokens += totalTokens;
-            bucket.cost        += sessionCost;
-
-            for (const { m, cost } of modelEntries) {
-              if (!bucket.modelMap.has(m.model)) {
-                bucket.modelMap.set(m.model, {
-                  apiCalls: 0, inputTokens: 0, outputTokens: 0,
-                  cacheCreationTokens: 0, cacheReadTokens: 0, cost: 0,
-                });
-              }
-              const ms = bucket.modelMap.get(m.model)!;
-              ms.apiCalls            += m.apiCalls;
-              ms.inputTokens         += m.inputTokens;
-              ms.outputTokens        += m.outputTokens;
-              ms.cacheCreationTokens += m.cacheCreationTokens;
-              ms.cacheReadTokens     += m.cacheReadTokens;
-              ms.cost                += cost;
-            }
+    for (const session of this.index.entries()) {
+      for (const [day, buckets] of Object.entries(session.days)) {
+        if (!day) continue;
+        for (const period of [
+          [this.daily,   day] as const,
+          [this.monthly, day.slice(0, 7)] as const,
+          [this.yearly,  day.slice(0, 4)] as const,
+        ]) {
+          const [map, key] = period;
+          if (!map.has(key)) {
+            map.set(key, { sessionIds: new Set(), apiCalls: 0, totalTokens: 0, cost: 0, modelMap: new Map() });
           }
-        } catch { /* skip unparseable session files */ }
+          this.addBuckets(map.get(key)!, session.sessionId, buckets);
+        }
       }
     }
 
-    this.loaded = true;
+    this.built = true;
+  }
+
+  private addBuckets(stat: AggStat, sessionId: string, buckets: ModelUsage[]): void {
+    stat.sessionIds.add(sessionId);
+    for (const b of buckets) {
+      const cost = calcCost([b]);
+      stat.apiCalls += b.apiCalls;
+      stat.totalTokens += b.inputTokens + b.cacheCreationTokens + b.cacheReadTokens + b.outputTokens;
+      stat.cost += cost;
+
+      if (!stat.modelMap.has(b.model)) {
+        stat.modelMap.set(b.model, {
+          apiCalls: 0, inputTokens: 0, outputTokens: 0,
+          cacheCreationTokens: 0, cacheReadTokens: 0, thinkingTokens: 0, cost: 0,
+        });
+      }
+      const ms = stat.modelMap.get(b.model)!;
+      ms.apiCalls            += b.apiCalls;
+      ms.inputTokens         += b.inputTokens;
+      ms.outputTokens        += b.outputTokens;
+      ms.cacheCreationTokens += b.cacheCreationTokens;
+      ms.cacheReadTokens     += b.cacheReadTokens;
+      ms.thinkingTokens      += b.thinkingTokens;
+      ms.cost                += cost;
+    }
   }
 }

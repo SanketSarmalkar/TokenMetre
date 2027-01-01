@@ -3,11 +3,23 @@
   "displayName": "TokenMetre",
   "description": "Token usage, cost estimation, and session analytics for Claude Code",
   "publisher": "vidyudanulaboratories",
-  "version": "0.0.1",
+  "version": "2.0.1",
   "icon": "media/icon.png",
+  "license": "MIT",
   "engines": { "vscode": "^1.85.0" },
-  "categories": ["Other"],
-  "activationEvents": [],
+  "categories": ["AI", "Visualization", "Other"],
+  "keywords": [
+    "claude",
+    "claude code",
+    "anthropic",
+    "tokens",
+    "token usage",
+    "cost",
+    "cost estimation",
+    "usage analytics",
+    "llm"
+  ],
+  "activationEvents": ["onStartupFinished"],
   "main": "./out/extension.js",
   "contributes": {
     "viewsContainers": {
@@ -45,8 +57,33 @@
         "command": "claudeTokens.openPeriod",
         "title": "Open Period Report",
         "icon": "$(graph)"
+      },
+      {
+        "command": "claudeTokens.openActiveSession",
+        "title": "TokenMetre: Open Active Session Report"
+      },
+      {
+        "command": "claudeTokens.rebuildIndex",
+        "title": "TokenMetre: Rebuild Session Index",
+        "icon": "$(sync)"
       }
     ],
+    "configuration": {
+      "title": "TokenMetre",
+      "properties": {
+        "tokenMetre.statusBar.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show a live token and cost meter for this window's Claude Code session in the status bar."
+        },
+        "tokenMetre.statusBar.format": {
+          "type": "string",
+          "enum": ["cost", "tokens", "both"],
+          "default": "both",
+          "description": "What the status bar meter displays."
+        }
+      }
+    },
     "menus": {
       "view/title": [
         {
@@ -65,6 +102,8 @@
   "scripts": {
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
+    "pretest": "npm run compile",
+    "test": "node --test \"out/test/*.test.js\"",
     "vscode:prepublish": "npm run compile"
   },
   "devDependencies": {
