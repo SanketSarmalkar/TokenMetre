@@ -3,10 +3,11 @@ import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as crypto from 'crypto';
-import { parseSession, SessionReport, ModelUsage } from './sessionParser';
-import { modelPricing, calcCost, fmtCost } from './pricing';
+import { parseSession, SessionReport, TurnUsage, ModelUsage } from './sessionParser';
+import { calcCost, fmtCost, pricingAsOf } from './pricing';
 import { SessionItem } from './projectsProvider';
 import { GroupLevel } from './aggregatesProvider';
+import { SessionIndex } from './sessionIndex';
 
 export function openSessionWebview(context: vscode.ExtensionContext, item: SessionItem): void {
   const panel = vscode.window.createWebviewPanel(
@@ -42,7 +43,12 @@ export function openSessionWebview(context: vscode.ExtensionContext, item: Sessi
 }
 
 
-export function openPeriodWebview(context: vscode.ExtensionContext, period: string, level: GroupLevel): void {
+export function openPeriodWebview(
+  context: vscode.ExtensionContext,
+  period: string,
+  level: GroupLevel,
+  index: SessionIndex,
+): void {
   const levelLabel = level === 'daily' ? 'Day' : level === 'monthly' ? 'Month' : 'Year';
   const panel = vscode.window.createWebviewPanel(
     'claudePeriodTokens',
@@ -52,7 +58,7 @@ export function openPeriodWebview(context: vscode.ExtensionContext, period: stri
   );
 
   try {
-    const reports = findSessionsForPeriod(period);
+    const reports = findSessionsForPeriod(period, index);
     const nonce = crypto.randomBytes(16).toString('base64');
     panel.webview.html = buildPeriodHtml(reports, period, levelLabel, nonce);
 
@@ -74,19 +80,17 @@ export function openPeriodWebview(context: vscode.ExtensionContext, period: stri
   }
 }
 
-function findSessionsForPeriod(period: string): SessionReport[] {
-  const projectsDir = path.join(os.homedir(), '.claude', 'projects');
-  if (!fs.existsSync(projectsDir)) return [];
+/**
+ * Full reports for a period. The index narrows this to the sessions that
+ * actually have usage in the window, so only those files get reparsed — the
+ * per-turn detail a report needs is the one thing the index can't precompute.
+ */
+function findSessionsForPeriod(period: string, index: SessionIndex): SessionReport[] {
   const reports: SessionReport[] = [];
-  for (const entry of fs.readdirSync(projectsDir, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue;
-    const dir = path.join(projectsDir, entry.name);
-    for (const file of fs.readdirSync(dir).filter(f => f.endsWith('.jsonl'))) {
-      try {
-        const report = parseSession(path.join(dir, file));
-        if (report.date.startsWith(period)) reports.push(report);
-      } catch { /* skip */ }
-    }
+  for (const session of index.sessionsInPeriod(period)) {
+    try {
+      reports.push(parseSession(session.file));
+    } catch { /* skip unreadable session */ }
   }
   return reports.sort((a, b) => a.date.localeCompare(b.date));
 }
@@ -280,35 +284,42 @@ function generateCsv(report: SessionReport): string {
   const totalCost = report.turns.reduce((s, t) => s + calcCost(t.models), 0);
   const csvEsc = (s: string) => `"${s.replace(/"/g, '""')}"`;
 
-  const header = '#,Timestamp,Question,API Calls,Input,Cache+,Cache~,Output,Effective Input,% Effective,Est. Cost';
+  const header = '#,Timestamp,Question,Answer,API Calls,Input,Cache+,Cache~,Output,Thinking,Effective Input,% Effective,Est. Cost';
 
-  const rows = report.turns.map((t, i) => {
+  const turnRow = (t: TurnUsage, label: string) => {
     const effective = t.inputTokens + t.cacheCreationTokens + t.cacheReadTokens;
     const pct = totalEffective > 0 ? (effective / totalEffective * 100).toFixed(1) : '0';
     return [
-      i + 1,
+      label,
       csvEsc(t.timestamp),
       csvEsc(t.question),
+      csvEsc(t.answer),
       t.apiCalls,
       t.inputTokens,
       t.cacheCreationTokens,
       t.cacheReadTokens,
       t.outputTokens,
+      t.thinkingTokens,
       effective,
       `${pct}%`,
       fmtCost(calcCost(t.models)),
     ].join(',');
-  });
+  };
+
+  const rows = report.turns.map((t, i) => turnRow(t, String(i + 1)));
+  if (report.unattributed) rows.push(turnRow(report.unattributed, ''));
 
   const totalRow = [
     '',
     '',
     csvEsc('TOTAL'),
+    '',
     report.totalApiCalls,
     report.totalInput,
     report.totalCacheCreation,
     report.totalCacheRead,
     report.totalOutput,
+    report.totalThinking,
     totalEffective,
     '100%',
     fmtCost(totalCost),
@@ -331,13 +342,10 @@ function generateCsv(report: SessionReport): string {
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([h, v]) => [csvEsc(h), v.turns, v.apiCalls, v.input, v.output, fmtCost(v.cost)].join(','));
 
-  const modelHeader = '\nModel Breakdown\nModel,API Calls,Input,Cache+,Cache~,Output,Est. Cost';
-  const modelRows = report.modelSummary.map(m => {
-    const p = modelPricing(m.model);
-    const cost = (m.inputTokens * p.input + m.outputTokens * p.output +
-      m.cacheCreationTokens * p.cacheWrite + m.cacheReadTokens * p.cacheRead) / 1_000_000;
-    return [csvEsc(m.model), m.apiCalls, m.inputTokens, m.cacheCreationTokens, m.cacheReadTokens, m.outputTokens, fmtCost(cost)].join(',');
-  });
+  const modelHeader = '\nModel Breakdown\nModel,API Calls,Input,Cache+,Cache~,Output,Thinking,Est. Cost';
+  const modelRows = report.modelSummary.map(m =>
+    [csvEsc(m.model), m.apiCalls, m.inputTokens, m.cacheCreationTokens, m.cacheReadTokens,
+      m.outputTokens, m.thinkingTokens, fmtCost(calcCost([m]))].join(','));
 
   return [header, ...rows, totalRow, hourHeader, ...hourRows, modelHeader, ...modelRows].join('\n');
 }
@@ -345,6 +353,25 @@ function generateCsv(report: SessionReport): string {
 // "claude-sonnet-4-6" → "sonnet-4-6"
 function shortModel(model: string): string {
   return model.replace(/^claude-/, '');
+}
+
+const ANSWER_PREVIEW_CHARS = 120;
+
+/**
+ * Claude's reply for a turn, collapsed by default. A <details> element keeps
+ * this working without scripting, which the webview CSP would otherwise gate.
+ */
+function answerHtml(answer: string): string {
+  if (!answer) return '<div class="answer-none">No reply text (tool calls only)</div>';
+  const flat = answer.replace(/\s+/g, ' ').trim();
+  const preview = flat.length > ANSWER_PREVIEW_CHARS
+    ? `${flat.slice(0, ANSWER_PREVIEW_CHARS)}…`
+    : flat;
+  return `
+          <details class="answer">
+            <summary><span class="answer-label">Reply</span><span class="answer-preview">${esc(preview)}</span></summary>
+            <div class="answer-text">${esc(answer)}</div>
+          </details>`;
 }
 
 function fmt(n: number): string {
@@ -420,6 +447,33 @@ function sharedStyles(): string {
     .model-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
     .model-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; font-size: 0.75em; border-radius: 10px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); white-space: nowrap; }
     .model-chip .chip-calls { opacity: 0.75; }
+    .sub-metric { font-size: 0.75em; color: var(--vscode-descriptionForeground); font-weight: normal; margin-top: 2px; }
+    .model-flag { margin-left: 6px; padding: 1px 6px; font-size: 0.72em; border-radius: 8px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
+    .row-unattributed { opacity: 0.75; }
+    .row-unattributed .question-text { font-style: italic; color: var(--vscode-descriptionForeground); }
+    .answer { margin-top: 6px; }
+    .answer > summary {
+      cursor: pointer; list-style: none; display: flex; gap: 6px; align-items: baseline;
+      padding: 3px 0; font-size: 0.85em; color: var(--vscode-descriptionForeground);
+    }
+    .answer > summary::-webkit-details-marker { display: none; }
+    .answer > summary::before { content: '▸'; flex-shrink: 0; opacity: 0.7; }
+    .answer[open] > summary::before { content: '▾'; }
+    .answer > summary:hover { color: var(--vscode-foreground); }
+    .answer-label {
+      flex-shrink: 0; padding: 1px 6px; border-radius: 8px; font-size: 0.9em;
+      background: var(--vscode-badge-background); color: var(--vscode-badge-foreground);
+    }
+    .answer-preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .answer[open] .answer-preview { display: none; }
+    .answer-text {
+      margin: 4px 0 2px 14px; padding: 8px 10px; max-height: 320px; overflow-y: auto;
+      white-space: pre-wrap; word-break: break-word; line-height: 1.5; font-size: 0.95em;
+      background: var(--vscode-textCodeBlock-background, rgba(128,128,128,0.08));
+      border-left: 2px solid var(--vscode-panel-border, rgba(128,128,128,0.3)); border-radius: 3px;
+    }
+    .answer-none { margin-top: 6px; font-size: 0.8em; font-style: italic; color: var(--vscode-descriptionForeground); }
+    .pricing-stamp { margin-top: 14px; font-size: 0.78em; color: var(--vscode-descriptionForeground); }
     .model-summary, .hourly-breakdown { margin-top: 24px; }
     .model-summary h2, .hourly-breakdown h2 { font-size: 0.85em; text-transform: uppercase; letter-spacing: 0.05em; color: var(--vscode-descriptionForeground); margin-bottom: 10px; }
     .model-summary table, .hourly-breakdown table { font-size: 0.9em; }
@@ -430,7 +484,7 @@ function buildHtml(report: SessionReport, nonce: string): string {
   const totalEffective = report.totalInput + report.totalCacheCreation + report.totalCacheRead;
   const totalCost = report.turns.reduce((s, t) => s + calcCost(t.models), 0);
 
-  const rows = report.turns.map((t, i) => {
+  const turnRowHtml = (t: TurnUsage, label: string, extraClass = '') => {
     const effective = t.inputTokens + t.cacheCreationTokens + t.cacheReadTokens;
     const pct = totalEffective > 0 ? (effective / totalEffective * 100) : 0;
     const barWidth = Math.max(1, Math.round(pct));
@@ -439,13 +493,16 @@ function buildHtml(report: SessionReport, nonce: string): string {
       `<span class="model-chip">${esc(shortModel(m.model))}<span class="chip-calls">×${m.apiCalls}</span></span>`
     ).join('');
     const tsLabel = t.timestamp ? `<div class="turn-ts">${esc(t.timestamp.replace('T', ' ').slice(0, 16))}</div>` : '';
+    const thinkLabel = t.thinkingTokens > 0
+      ? `<div class="sub-metric">${fmt(t.thinkingTokens)} thinking</div>` : '';
 
     return `
-      <tr>
-        <td class="col-num">${i + 1}</td>
+      <tr class="${extraClass}">
+        <td class="col-num">${label}</td>
         <td class="col-question">
           ${tsLabel}
           <div class="question-text">${esc(t.question)}</div>
+          ${answerHtml(t.answer)}
           <div class="bar-track"><div class="bar-fill" style="width:${barWidth}%"></div></div>
           <div class="model-chips">${chips}</div>
         </td>
@@ -453,11 +510,14 @@ function buildHtml(report: SessionReport, nonce: string): string {
         <td class="col-num col-input">${fmt(t.inputTokens)}</td>
         <td class="col-num col-cache-create">${fmt(t.cacheCreationTokens)}</td>
         <td class="col-num col-cache-read">${fmt(t.cacheReadTokens)}</td>
-        <td class="col-num col-output">${fmt(t.outputTokens)}</td>
+        <td class="col-num col-output">${fmt(t.outputTokens)}${thinkLabel}</td>
         <td class="col-num col-pct">${pct.toFixed(1)}%</td>
         <td class="col-num col-cost">${fmtCost(cost)}</td>
       </tr>`;
-  }).join('');
+  };
+
+  const rows = report.turns.map((t, i) => turnRowHtml(t, String(i + 1))).join('')
+    + (report.unattributed ? turnRowHtml(report.unattributed, '—', 'row-unattributed') : '');
 
   // Hourly breakdown data
   const hourMap = new Map<string, { turns: number; apiCalls: number; input: number; output: number; cost: number }>();
@@ -520,6 +580,10 @@ function buildHtml(report: SessionReport, nonce: string): string {
     <div class="summary-item">
       <span class="summary-label">Output</span>
       <span class="summary-value">${fmt(report.totalOutput)}</span>
+    </div>
+    <div class="summary-item">
+      <span class="summary-label">Thinking</span>
+      <span class="summary-value">${fmt(report.totalThinking)}</span>
     </div>
     <div class="summary-item">
       <span class="summary-label">Cache Reads</span>
@@ -611,27 +675,31 @@ function buildHtml(report: SessionReport, nonce: string): string {
           <th class="col-num">Cache+</th>
           <th class="col-num">Cache~</th>
           <th class="col-num">Output</th>
+          <th class="col-num">Thinking</th>
           <th class="col-num">Cost</th>
         </tr>
       </thead>
       <tbody>
         ${report.modelSummary.map(m => {
-          const p = modelPricing(m.model);
-          const cost = (m.inputTokens * p.input + m.outputTokens * p.output +
-            m.cacheCreationTokens * p.cacheWrite + m.cacheReadTokens * p.cacheRead) / 1_000_000;
+          const cost = calcCost([m]);
           return `
         <tr>
-          <td>${esc(m.model)}</td>
+          <td>${esc(m.model)}${m.speed === 'fast' ? '<span class="model-flag">fast</span>' : ''}${m.serviceTier !== 'standard' ? `<span class="model-flag">${esc(m.serviceTier)}</span>` : ''}</td>
           <td class="col-num">${m.apiCalls}</td>
           <td class="col-num col-input">${fmt(m.inputTokens)}</td>
           <td class="col-num col-cache-create">${fmt(m.cacheCreationTokens)}</td>
           <td class="col-num col-cache-read">${fmt(m.cacheReadTokens)}</td>
           <td class="col-num col-output">${fmt(m.outputTokens)}</td>
+          <td class="col-num">${fmt(m.thinkingTokens)}</td>
           <td class="col-num col-cost">${fmtCost(cost)}</td>
         </tr>`;
         }).join('')}
       </tbody>
     </table>
+    <div class="pricing-stamp">
+      Costs are estimates from published API list prices, as of ${esc(pricingAsOf())}.
+      Cache writes are priced by TTL (1h writes cost more than 5m). Subscription plans are not billed this way.
+    </div>
   </div>
 
   <script nonce="${nonce}">

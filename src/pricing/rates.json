@@ -1,0 +1,88 @@
+{
+  "pricingAsOf": "2026-09-07",
+  "source": "https://claude.com/pricing",
+  "notes": [
+    "Rates are USD per 1,000,000 tokens unless stated otherwise.",
+    "A model may carry several date-ranged rate entries; the entry whose window contains the usage timestamp wins.",
+    "Cache write/read rates are derived from the model's input rate via `multipliers`, so a base-rate change propagates automatically.",
+    "serverTools.webSearchPer1000Requests is billed per request, not per token, and is UNVERIFIED — confirm against the pricing page before trusting server-tool costs."
+  ],
+  "multipliers": {
+    "cacheWrite5m": 1.25,
+    "cacheWrite1h": 2.0,
+    "cacheRead": 0.1
+  },
+  "tierMultipliers": {
+    "standard": 1.0,
+    "batch": 0.5,
+    "priority": 1.0
+  },
+  "serverTools": {
+    "verified": false,
+    "webSearchPer1000Requests": 10.0,
+    "webFetchPer1000Requests": 0.0
+  },
+  "models": [
+    {
+      "id": "claude-fable-5",
+      "rates": [{ "from": "2000-01-01", "input": 10.0, "output": 50.0 }]
+    },
+    {
+      "id": "claude-mythos-5",
+      "rates": [{ "from": "2000-01-01", "input": 10.0, "output": 50.0 }]
+    },
+    {
+      "id": "claude-opus-5",
+      "rates": [{ "from": "2000-01-01", "input": 5.0, "output": 25.0 }],
+      "speedRates": { "fast": { "input": 10.0, "output": 50.0 } }
+    },
+    {
+      "id": "claude-opus-4-8",
+      "rates": [{ "from": "2000-01-01", "input": 5.0, "output": 25.0 }],
+      "speedRates": { "fast": { "input": 10.0, "output": 50.0 } }
+    },
+    {
+      "id": "claude-opus-4-7",
+      "rates": [{ "from": "2000-01-01", "input": 5.0, "output": 25.0 }]
+    },
+    {
+      "id": "claude-opus-4-6",
+      "rates": [{ "from": "2000-01-01", "input": 5.0, "output": 25.0 }]
+    },
+    {
+      "id": "claude-opus-4-5",
+      "rates": [{ "from": "2000-01-01", "input": 5.0, "output": 25.0 }]
+    },
+    {
+      "id": "claude-sonnet-5",
+      "rates": [
+        { "from": "2000-01-01", "to": "2026-08-31", "input": 2.0, "output": 10.0, "label": "introductory" },
+        { "from": "2026-09-01", "input": 3.0, "output": 15.0 }
+      ]
+    },
+    {
+      "id": "claude-sonnet-4-6",
+      "rates": [{ "from": "2000-01-01", "input": 3.0, "output": 15.0 }]
+    },
+    {
+      "id": "claude-sonnet-4-5",
+      "rates": [{ "from": "2000-01-01", "input": 3.0, "output": 15.0 }]
+    },
+    {
+      "id": "claude-haiku-4-5",
+      "rates": [{ "from": "2000-01-01", "input": 1.0, "output": 5.0 }]
+    },
+    {
+      "id": "claude-haiku-3-5",
+      "rates": [{ "from": "2000-01-01", "input": 0.8, "output": 4.0 }]
+    }
+  ],
+  "families": [
+    { "match": "fable", "input": 10.0, "output": 50.0 },
+    { "match": "mythos", "input": 10.0, "output": 50.0 },
+    { "match": "opus", "input": 5.0, "output": 25.0 },
+    { "match": "haiku", "input": 1.0, "output": 5.0 },
+    { "match": "sonnet", "input": 3.0, "output": 15.0 }
+  ],
+  "fallback": { "input": 3.0, "output": 15.0 }
+}
